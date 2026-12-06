@@ -16,6 +16,12 @@ def get_app_home() -> Path:
     return home
 
 
+def get_skills_dir() -> Path:
+    skills = get_app_home() / "skills"
+    skills.mkdir(parents=True, exist_ok=True)
+    return skills
+
+
 def get_env_file() -> Path:
     return get_app_home() / ".env"
 
@@ -36,7 +42,8 @@ def get_source_dir() -> Path:
 @dataclass
 class AgentConfig:
     api_key: str = field(default_factory=lambda: os.getenv("GEMINI_API_KEY", ""))
-    model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
+    model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-4-hydrogen"))
+    thinking_level: str = field(default_factory=lambda: os.getenv("GEMINI_THINKING_LEVEL", "MEDIUM"))
     github_user: str = field(default_factory=lambda: os.getenv("GITHUB_USER", "jonathan931129-a11y"))
     github_token: str = field(default_factory=lambda: os.getenv("GITHUB_TOKEN", ""))
     auto_approve: bool = False
@@ -48,7 +55,8 @@ class AgentConfig:
         api_key: str,
         github_user: str = "jonathan931129-a11y",
         github_token: str = "",
-        model: str = "gemini-3.5-flash-lite",
+        model: str = "gemini-4-hydrogen",
+        thinking_level: str = "MEDIUM",
         source_dir: str = "",
     ) -> None:
         env_path = get_env_file()
@@ -56,15 +64,18 @@ class AgentConfig:
         self.api_key = api_key.strip()
         self.github_user = github_user.strip() or "jonathan931129-a11y"
         self.github_token = github_token.strip()
-        self.model = model.strip() or "gemini-3.5-flash-lite"
+        self.model = model.strip() or "gemini-4-hydrogen"
+        self.thinking_level = thinking_level.strip().upper() or "MEDIUM"
         os.environ["GEMINI_API_KEY"] = self.api_key
         os.environ["GITHUB_USER"] = self.github_user
         os.environ["GITHUB_TOKEN"] = self.github_token
         os.environ["GEMINI_MODEL"] = self.model
+        os.environ["GEMINI_THINKING_LEVEL"] = self.thinking_level
         set_key(str(env_path), "GEMINI_API_KEY", self.api_key)
         set_key(str(env_path), "GITHUB_USER", self.github_user)
         set_key(str(env_path), "GITHUB_TOKEN", self.github_token)
         set_key(str(env_path), "GEMINI_MODEL", self.model)
+        set_key(str(env_path), "GEMINI_THINKING_LEVEL", self.thinking_level)
         if source_dir.strip():
             os.environ["GEMINI_CODE_SOURCE_DIR"] = source_dir.strip()
             set_key(str(env_path), "GEMINI_CODE_SOURCE_DIR", source_dir.strip())
