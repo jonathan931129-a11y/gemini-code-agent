@@ -2,14 +2,41 @@ from __future__ import annotations
 
 import os
 import threading
-import tkinter as tk
+import tkinter as tk_mod
 from tkinter import filedialog, messagebox
 from typing import Callable
 
 import customtkinter as ctk
+from google import genai
 
 from .agent import CodingAgent
 from .config import AgentConfig
+
+DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+
+
+def discover_and_test_models(api_key: str) -> tuple[list[str], str]:
+    client = genai.Client(api_key=api_key)
+    candidates: list[str] = []
+    for m in client.models.list():
+        name = (getattr(m, "name", "") or "").replace("models/", "")
+        actions = getattr(m, "supported_actions", None) or getattr(m, "supported_generation_methods", None) or []
+        if "gemini" in name.lower() and (not actions or "generateContent" in actions):
+            if not any(skip in name.lower() for skip in ("embedding", "imagen", "veo", "tts", "audio", "robotics")):
+                candidates.append(name)
+
+    candidates.sort(key=lambda s: ("3.5" not in s and "3.6" not in s, "lite" not in s, s))
+    working: list[str] = []
+    for model_id in candidates[:8]:
+        try:
+            client.models.generate_content(model=model_id, contents="OK")
+            working.append(model_id)
+        except Exception:
+            continue
+
+    if not working:
+        return [], "Ningún modelo respondió a la prueba rápida. Verifica tu API key o facturación."
+    return working, f"{len(working)} modelo(s) verificado(s) y funcionando."
 
 
 class TokenSetupDialog(ctk.CTkToplevel):
@@ -18,7 +45,7 @@ class TokenSetupDialog(ctk.CTkToplevel):
         self.config = config
         self.on_saved = on_saved
         self.title("Configuración inicial de Tokens - gemini-code")
-        self.geometry("520x470")
+        self.geometry("540x530")
         self.resizable(False, False)
         self.grab_set()
 
@@ -26,31 +53,69 @@ class TokenSetupDialog(ctk.CTkToplevel):
         frame.pack(fill="both", expand=True, padx=18, pady=18)
 
         ctk.CTkLabel(frame, text="Configura tus Tokens", font=ctk.CTkFont(size=20, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(frame, text="Se guardan en ~/.gemini-code/.env para no volver a pedirlos.", font=ctk.CTkFont(size=12), text_color="#A0A8B8").pack(anchor="w", padx=18, pady=(0, 14))
+        ctk.CTkLabel(frame, text="Se guardan en ~/.gemini-code/.env para no volver a pedirlos.", font=ctk.CTkFont(size=12), text_color="#A0A8B8").pack(anchor="w", padx=18, pady=(0, 12))
 
         ctk.CTkLabel(frame, text="Gemini API Key (obligatoria) *", anchor="w").pack(fill="x", padx=18)
         self.api_entry = ctk.CTkEntry(frame, placeholder_text="AIzaSy...", show="*")
-        self.api_entry.pack(fill="x", padx=18, pady=(4, 12))
+        self.api_entry.pack(fill="x", padx=18, pady=(4, 8))
         if config.api_key:
             self.api_entry.insert(0, config.api_key)
 
+        self.detect_btn = ctk.CTkButton(
+            frame,
+            text="Detectar y probar modelos disponibles",
+            fg_color="#2D5A88",
+            command=self._on_detect_models,
+        )
+        self.detect_btn.pack(fill="x", padx=18, pady=(0, 6))
+
+        self.model_status = ctk.CTkLabel(frame, text="Pulsa el botón para verificar qué modelos soporta tu API Key.", font=ctk.CTkFont(size=11), text_color="#9AA4B2")
+        self.model_status.pack(anchor="w", padx=18, pady=(0, 10))
+
+        ctk.CTkLabel(frame, text="Modelo Gemini", anchor="w").pack(fill="x", padx=18)
+        initial_model = config.model if config.model in DEFAULT_MODELS else DEFAULT_MODELS[0]
+        self.model_menu = ctk.CTkOptionMenu(frame, values=DEFAULT_MODELS)
+        self.model_menu.pack(fill="x", padx=18, pady=(4, 12))
+        self.model_menu.set(initial_model)
+
         ctk.CTkLabel(frame, text="Usuario de GitHub", anchor="w").pack(fill="x", padx=18)
         self.gh_user_entry = ctk.CTkEntry(frame)
-        self.gh_user_entry.pack(fill="x", padx=18, pady=(4, 12))
+        self.gh_user_entry.pack(fill="x", padx=18, pady=(4, 10))
         self.gh_user_entry.insert(0, config.github_user or "jonathan931129-a11y")
 
         ctk.CTkLabel(frame, text="GitHub Token (opcional, para repos privados)", anchor="w").pack(fill="x", padx=18)
         self.gh_token_entry = ctk.CTkEntry(frame, placeholder_text="ghp_...", show="*")
-        self.gh_token_entry.pack(fill="x", padx=18, pady=(4, 12))
+        self.gh_token_entry.pack(fill="x", padx=18, pady=(4, 14))
         if config.github_token:
             self.gh_token_entry.insert(0, config.github_token)
 
-        ctk.CTkLabel(frame, text="Modelo Gemini", anchor="w").pack(fill="x", padx=18)
-        self.model_menu = ctk.CTkOptionMenu(frame, values=["gemini-2.5-pro", "gemini-2.5-flash"])
-        self.model_menu.pack(fill="x", padx=18, pady=(4, 18))
-        self.model_menu.set(config.model or "gemini-2.5-pro")
-
         ctk.CTkButton(frame, text="Guardar y comenzar", height=40, font=ctk.CTkFont(size=14, weight="bold"), command=self._save).pack(fill="x", padx=18, pady=(4, 16))
+
+    def _on_detect_models(self) -> None:
+        api_key = self.api_entry.get().strip()
+        if not api_key:
+            messagebox.showerror("Falta API Key", "Ingresa tu GEMINI_API_KEY primero.", parent=self)
+            return
+        self.detect_btn.configure(state="disabled", text="Probando modelos...")
+        self.model_status.configure(text="Consultando API y ejecutando prueba rápida...", text_color="#93C5FD")
+
+        def worker() -> None:
+            try:
+                working, msg = discover_and_test_models(api_key)
+            except Exception as exc:
+                working, msg = [], f"Error consultando modelos: {exc}"
+            self.after(0, lambda: self._on_models_detected(working, msg))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _on_models_detected(self, working: list[str], msg: str) -> None:
+        self.detect_btn.configure(state="normal", text="Detectar y probar modelos disponibles")
+        if working:
+            self.model_menu.configure(values=working)
+            self.model_menu.set(working[0])
+            self.model_status.configure(text=msg, text_color="#86EFAC")
+        else:
+            self.model_status.configure(text=msg, text_color="#FCA5A5")
 
     def _save(self) -> None:
         api_key = self.api_entry.get().strip()
@@ -150,7 +215,7 @@ class GeminiCodeGUI(ctk.CTk):
         ctk.CTkLabel(card, text=text, font=ctk.CTkFont(size=13), justify="left", wraplength=740).pack(anchor="w", padx=12, pady=(0, 10))
         self.after(50, lambda: self.chat_feed._parent_canvas.yview_moveto(1.0))
 
-    def _on_enter_pressed(self, event: tk.Event) -> str | None:
+    def _on_enter_pressed(self, event: tk_mod.Event) -> str | None:
         if not (event.state & 0x1):
             self.on_send()
             return "break"
