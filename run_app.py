@@ -9,9 +9,8 @@ if __name__ == "__main__":
         raise
     except Exception:
         try:
-            import tkinter as tk
-            from tkinter import messagebox
-            root = [invalid URL]()
+            from tkinter import Tk, messagebox
+            root = Tk()
             root.withdraw()
             messagebox.showerror("Error inesperado - gemini-code", traceback.format_exc())
         except Exception:
