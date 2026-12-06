@@ -36,7 +36,7 @@ def get_source_dir() -> Path:
 @dataclass
 class AgentConfig:
     api_key: str = field(default_factory=lambda: os.getenv("GEMINI_API_KEY", ""))
-    model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-2.5-pro"))
+    model: str = field(default_factory=lambda: os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite"))
     github_user: str = field(default_factory=lambda: os.getenv("GITHUB_USER", "jonathan931129-a11y"))
     github_token: str = field(default_factory=lambda: os.getenv("GITHUB_TOKEN", ""))
     auto_approve: bool = False
@@ -48,7 +48,7 @@ class AgentConfig:
         api_key: str,
         github_user: str = "jonathan931129-a11y",
         github_token: str = "",
-        model: str = "gemini-2.5-pro",
+        model: str = "gemini-3.5-flash-lite",
         source_dir: str = "",
     ) -> None:
         env_path = get_env_file()
@@ -56,7 +56,7 @@ class AgentConfig:
         self.api_key = api_key.strip()
         self.github_user = github_user.strip() or "jonathan931129-a11y"
         self.github_token = github_token.strip()
-        self.model = model.strip() or "gemini-2.5-pro"
+        self.model = model.strip() or "gemini-3.5-flash-lite"
         os.environ["GEMINI_API_KEY"] = self.api_key
         os.environ["GITHUB_USER"] = self.github_user
         os.environ["GITHUB_TOKEN"] = self.github_token
