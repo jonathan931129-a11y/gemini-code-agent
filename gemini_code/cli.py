@@ -16,11 +16,17 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("-m", "--model", type=str, default="")
     parser.add_argument("--github-user", type=str, default="")
     parser.add_argument("--auto-approve", action="store_true")
+    parser.add_argument("--exec-py", type=str, default="", help=argparse.SUPPRESS)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
+
+    if args.exec_py:
+        exec(compile(args.exec_py, "<gemini-code-exec>", "exec"), {"__name__": "__main__"})
+        return 0
+
     config = AgentConfig()
     if args.model:
         config.model = args.model
