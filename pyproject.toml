@@ -1,0 +1,15 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "gemini-code-agent"
+version = "0.2.0"
+requires-python = ">=3.10"
+dependencies = ["google-genai>=1.0.0", "customtkinter>=5.2.2", "rich>=13.7.0", "python-dotenv>=1.0.0"]
+
+[project.scripts]
+gemini-code = "gemini_code.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["gemini_code*"]
