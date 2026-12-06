@@ -28,7 +28,7 @@ def main() -> int:
         "--noconfirm",
         str(entry),
     ]
-      return subprocess.run(cmd, cwd=str(root)).returncode
+    return subprocess.run(cmd, cwd=str(root)).returncode
 
 
 if __name__ == "__main__":
