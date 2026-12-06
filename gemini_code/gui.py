@@ -12,7 +12,7 @@ from google import genai
 from .agent import CodingAgent
 from .config import AgentConfig
 
-DEFAULT_MODELS = ["gemini-3.5-flash-lite", "gemini-3.5-flash"]
+DEFAULT_MODELS = ["gemini-4-hydrogen", "gemini-3.5-flash-lite", "gemini-3.5-flash"]
 
 
 def discover_and_test_models(api_key: str) -> tuple[list[str], str]:
@@ -25,9 +25,12 @@ def discover_and_test_models(api_key: str) -> tuple[list[str], str]:
             if not any(skip in name.lower() for skip in ("embedding", "imagen", "veo", "tts", "audio", "robotics")):
                 candidates.append(name)
 
-    candidates.sort(key=lambda s: ("3.5" not in s and "3.6" not in s, "lite" not in s, s))
+    def sort_key(s: str) -> tuple[bool, bool, bool, str]:
+        return ("hydrogen" not in s, "4" not in s, "3.5" not in s, s)
+
+    candidates.sort(key=sort_key)
     working: list[str] = []
-    for model_id in candidates[:8]:
+    for model_id in candidates[:10]:
         try:
             client.models.generate_content(model=model_id, contents="OK")
             working.append(model_id)
@@ -35,7 +38,7 @@ def discover_and_test_models(api_key: str) -> tuple[list[str], str]:
             continue
 
     if not working:
-        return [], "Ningún modelo respondió a la prueba rápida. Verifica tu API key o facturación."
+        return [], "Ningún modelo respondió a la prueba rápida. Verifica tu API key."
     return working, f"{len(working)} modelo(s) verificado(s) y funcionando."
 
 
@@ -44,16 +47,16 @@ class TokenSetupDialog(ctk.CTkToplevel):
         super().__init__(parent)
         self.config = config
         self.on_saved = on_saved
-        self.title("Configuración inicial de Tokens - gemini-code")
-        self.geometry("540x530")
+        self.title("Configuración de Tokens y Modelo - gemini-code")
+        self.geometry("540x560")
         self.resizable(False, False)
         self.grab_set()
 
-        frame = ctk.CTkFrame(self, corner_radius=12)
-        frame.pack(fill="both", expand=True, padx=18, pady=18)
+        frame = ctk.CTkFrame(self, corner_radius=12, fg_color="#111827")
+        frame.pack(fill="both", expand=True, padx=16, pady=16)
 
-        ctk.CTkLabel(frame, text="Configura tus Tokens", font=ctk.CTkFont(size=20, weight="bold")).pack(anchor="w", padx=18, pady=(16, 4))
-        ctk.CTkLabel(frame, text="Se guardan en ~/.gemini-code/.env para no volver a pedirlos.", font=ctk.CTkFont(size=12), text_color="#A0A8B8").pack(anchor="w", padx=18, pady=(0, 12))
+        ctk.CTkLabel(frame, text="Configura tus Tokens", font=ctk.CTkFont(size=20, weight="bold"), text_color="#38BDF8").pack(anchor="w", padx=18, pady=(16, 4))
+        ctk.CTkLabel(frame, text="Se guardan en ~/.gemini-code/.env para no volver a pedirlos.", font=ctk.CTkFont(size=12), text_color="#94A3B8").pack(anchor="w", padx=18, pady=(0, 12))
 
         ctk.CTkLabel(frame, text="Gemini API Key (obligatoria) *", anchor="w").pack(fill="x", padx=18)
         self.api_entry = ctk.CTkEntry(frame, placeholder_text="AIzaSy...", show="*")
@@ -64,32 +67,38 @@ class TokenSetupDialog(ctk.CTkToplevel):
         self.detect_btn = ctk.CTkButton(
             frame,
             text="Detectar y probar modelos disponibles",
-            fg_color="#2D5A88",
+            fg_color="#0284C7",
+            hover_color="#0369A1",
             command=self._on_detect_models,
         )
         self.detect_btn.pack(fill="x", padx=18, pady=(0, 6))
 
-        self.model_status = ctk.CTkLabel(frame, text="Pulsa el botón para verificar qué modelos soporta tu API Key.", font=ctk.CTkFont(size=11), text_color="#9AA4B2")
+        self.model_status = ctk.CTkLabel(frame, text="Pulsa el botón para probar qué modelos soporta tu API Key.", font=ctk.CTkFont(size=11), text_color="#94A3B8")
         self.model_status.pack(anchor="w", padx=18, pady=(0, 10))
 
         ctk.CTkLabel(frame, text="Modelo Gemini", anchor="w").pack(fill="x", padx=18)
         initial_model = config.model if config.model in DEFAULT_MODELS else DEFAULT_MODELS[0]
         self.model_menu = ctk.CTkOptionMenu(frame, values=DEFAULT_MODELS)
-        self.model_menu.pack(fill="x", padx=18, pady=(4, 12))
+        self.model_menu.pack(fill="x", padx=18, pady=(4, 10))
         self.model_menu.set(initial_model)
+
+        ctk.CTkLabel(frame, text="Nivel de Razonamiento (LOW ahorra tokens, HIGH = máxima profundidad)", anchor="w").pack(fill="x", padx=18)
+        self.think_menu = ctk.CTkOptionMenu(frame, values=["LOW", "MEDIUM", "HIGH"])
+        self.think_menu.pack(fill="x", padx=18, pady=(4, 10))
+        self.think_menu.set(config.thinking_level or "MEDIUM")
 
         ctk.CTkLabel(frame, text="Usuario de GitHub", anchor="w").pack(fill="x", padx=18)
         self.gh_user_entry = ctk.CTkEntry(frame)
         self.gh_user_entry.pack(fill="x", padx=18, pady=(4, 10))
         self.gh_user_entry.insert(0, config.github_user or "jonathan931129-a11y")
 
-        ctk.CTkLabel(frame, text="GitHub Token (opcional, para repos privados)", anchor="w").pack(fill="x", padx=18)
+        ctk.CTkLabel(frame, text="GitHub Token (opcional, para crear repos y subir apps web)", anchor="w").pack(fill="x", padx=18)
         self.gh_token_entry = ctk.CTkEntry(frame, placeholder_text="ghp_...", show="*")
         self.gh_token_entry.pack(fill="x", padx=18, pady=(4, 14))
         if config.github_token:
             self.gh_token_entry.insert(0, config.github_token)
 
-        ctk.CTkButton(frame, text="Guardar y comenzar", height=40, font=ctk.CTkFont(size=14, weight="bold"), command=self._save).pack(fill="x", padx=18, pady=(4, 16))
+        ctk.CTkButton(frame, text="Guardar y comenzar", height=40, fg_color="#2563EB", hover_color="#1D4ED8", font=ctk.CTkFont(size=14, weight="bold"), command=self._save).pack(fill="x", padx=18, pady=(4, 16))
 
     def _on_detect_models(self) -> None:
         api_key = self.api_entry.get().strip()
@@ -97,7 +106,7 @@ class TokenSetupDialog(ctk.CTkToplevel):
             messagebox.showerror("Falta API Key", "Ingresa tu GEMINI_API_KEY primero.", parent=self)
             return
         self.detect_btn.configure(state="disabled", text="Probando modelos...")
-        self.model_status.configure(text="Consultando API y ejecutando prueba rápida...", text_color="#93C5FD")
+        self.model_status.configure(text="Consultando API y ejecutando prueba rápida...", text_color="#38BDF8")
 
         def worker() -> None:
             try:
@@ -113,16 +122,22 @@ class TokenSetupDialog(ctk.CTkToplevel):
         if working:
             self.model_menu.configure(values=working)
             self.model_menu.set(working[0])
-            self.model_status.configure(text=msg, text_color="#86EFAC")
+            self.model_status.configure(text=msg, text_color="#34D399")
         else:
-            self.model_status.configure(text=msg, text_color="#FCA5A5")
+            self.model_status.configure(text=msg, text_color="#F87171")
 
     def _save(self) -> None:
         api_key = self.api_entry.get().strip()
         if not api_key:
             messagebox.showerror("Falta API Key", "Debes ingresar tu GEMINI_API_KEY.", parent=self)
             return
-        self.config.save_credentials(api_key, self.gh_user_entry.get().strip(), self.gh_token_entry.get().strip(), self.model_menu.get())
+        self.config.save_credentials(
+            api_key,
+            self.gh_user_entry.get().strip(),
+            self.gh_token_entry.get().strip(),
+            self.model_menu.get(),
+            self.think_menu.get(),
+        )
         self.destroy()
         self.on_saved()
 
@@ -135,8 +150,9 @@ class GeminiCodeGUI(ctk.CTk):
         self.is_busy = False
         ctk.set_appearance_mode("dark")
         ctk.set_default_color_theme("blue")
-        self.title("gemini-code · Agente Multi-Dispositivo")
-        self.geometry("1100x720")
+        self.configure(fg_color="#0F172A")
+        self.title("gemini-code · Agente Autónomo Multi-Dispositivo")
+        self.geometry("1160x760")
         self._build_layout()
         if not self.config.api_key:
             self.after(150, self.open_token_setup)
@@ -147,44 +163,87 @@ class GeminiCodeGUI(ctk.CTk):
         self.grid_columnconfigure(1, weight=1)
         self.grid_rowconfigure(0, weight=1)
 
-        sidebar = ctk.CTkFrame(self, width=250, corner_radius=0)
+        sidebar = ctk.CTkFrame(self, width=270, corner_radius=0, fg_color="#111827")
         sidebar.grid(row=0, column=0, sticky="nsew")
         sidebar.grid_propagate(False)
 
-        ctk.CTkLabel(sidebar, text="gemini-code", font=ctk.CTkFont(size=22, weight="bold")).pack(anchor="w", padx=18, pady=(20, 2))
-        ctk.CTkLabel(sidebar, text=f"GitHub: {self.config.github_user}", font=ctk.CTkFont(size=12), text_color="#9AA4B2").pack(anchor="w", padx=18, pady=(0, 14))
+        ctk.CTkLabel(sidebar, text="gemini-code", font=ctk.CTkFont(size=24, weight="bold"), text_color="#38BDF8").pack(anchor="w", padx=18, pady=(20, 2))
+        ctk.CTkLabel(sidebar, text=f"GitHub: {self.config.github_user}", font=ctk.CTkFont(size=12), text_color="#94A3B8").pack(anchor="w", padx=18, pady=(0, 14))
 
-        ctk.CTkButton(sidebar, text="Configurar Tokens", command=self.open_token_setup).pack(fill="x", padx=16, pady=5)
-        ctk.CTkButton(sidebar, text="Cambiar Carpeta", command=self.pick_workspace).pack(fill="x", padx=16, pady=5)
-        ctk.CTkButton(sidebar, text="Mis Repos GitHub", command=lambda: self.send_quick_prompt("Lista mis repositorios en GitHub.")).pack(fill="x", padx=16, pady=5)
-        ctk.CTkButton(sidebar, text="Detectar Dispositivos", command=lambda: self.send_quick_prompt("Lista dispositivos registrados y conectados.")).pack(fill="x", padx=16, pady=5)
+        ctk.CTkButton(sidebar, text="Configurar Tokens y Modelo", fg_color="#2563EB", hover_color="#1D4ED8", command=self.open_token_setup).pack(fill="x", padx=16, pady=5)
+        ctk.CTkButton(sidebar, text="Cambiar Carpeta de Trabajo", fg_color="#1E293B", hover_color="#334155", command=self.pick_workspace).pack(fill="x", padx=16, pady=5)
+        ctk.CTkButton(sidebar, text="Mis Repositorios GitHub", fg_color="#0891B2", hover_color="#0E7490", command=lambda: self.send_quick_prompt("Lista mis repositorios en GitHub.")).pack(fill="x", padx=16, pady=5)
+        ctk.CTkButton(sidebar, text="Detectar Dispositivos", fg_color="#0891B2", hover_color="#0E7490", command=lambda: self.send_quick_prompt("Lista dispositivos registrados y conectados.")).pack(fill="x", padx=16, pady=5)
+        ctk.CTkButton(sidebar, text="Analizar Archivo PBIX", fg_color="#7C3AED", hover_color="#6D28D9", command=self.pick_pbix).pack(fill="x", padx=16, pady=5)
+        ctk.CTkButton(sidebar, text="Ver Mis Skills", fg_color="#1E293B", hover_color="#334155", command=lambda: self.send_quick_prompt("Lista mis habilidades personalizadas y herramientas actuales.")).pack(fill="x", padx=16, pady=5)
 
         self.auto_var = ctk.BooleanVar(value=self.config.auto_approve)
-        ctk.CTkSwitch(sidebar, text="Auto-aprobar", variable=self.auto_var, command=lambda: setattr(self.config, "auto_approve", self.auto_var.get())).pack(anchor="w", padx=18, pady=(18, 6))
+        ctk.CTkSwitch(
+            sidebar,
+            text="Auto-aprobar acciones",
+            variable=self.auto_var,
+            progress_color="#EF4444",
+            command=self._toggle_auto,
+        ).pack(anchor="w", padx=18, pady=(18, 4))
+
+        ctk.CTkLabel(
+            sidebar,
+            text="Con auto-aprobar desactivado confirmarás cada comando.",
+            font=ctk.CTkFont(size=10),
+            text_color="#64748B",
+            wraplength=230,
+            justify="left",
+        ).pack(anchor="w", padx=18, pady=(0, 12))
 
         main_area = ctk.CTkFrame(self, fg_color="transparent")
-        main_area.grid(row=0, column=1, sticky="nsew", padx=14, pady=14)
+        main_area.grid(row=0, column=1, sticky="nsew", padx=16, pady=16)
         main_area.grid_rowconfigure(1, weight=1)
         main_area.grid_columnconfigure(0, weight=1)
 
-        topbar = ctk.CTkFrame(main_area, height=44, corner_radius=10)
+        topbar = ctk.CTkFrame(main_area, height=48, corner_radius=10, fg_color="#1E293B")
         topbar.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        self.status_label = ctk.CTkLabel(topbar, text="Listo", font=ctk.CTkFont(size=13))
-        self.status_label.pack(side="left", padx=14, pady=8)
+        self.status_label = ctk.CTkLabel(topbar, text="Listo", font=ctk.CTkFont(size=13, weight="bold"), text_color="#E2E8F0")
+        self.status_label.pack(side="left", padx=14, pady=10)
 
-        self.chat_feed = ctk.CTkScrollableFrame(main_area, corner_radius=10)
+        self.think_switch = ctk.CTkSegmentedButton(
+            topbar,
+            values=["LOW", "MEDIUM", "HIGH"],
+            command=self._on_think_change,
+        )
+        self.think_switch.set(self.config.thinking_level or "MEDIUM")
+        self.think_switch.pack(side="right", padx=12, pady=8)
+
+        self.chat_feed = ctk.CTkScrollableFrame(main_area, corner_radius=12, fg_color="#0B1120")
         self.chat_feed.grid(row=1, column=0, sticky="nsew")
 
-        input_frame = ctk.CTkFrame(main_area, corner_radius=10)
+        input_frame = ctk.CTkFrame(main_area, corner_radius=12, fg_color="#1E293B")
         input_frame.grid(row=2, column=0, sticky="ew", pady=(10, 0))
         input_frame.grid_columnconfigure(0, weight=1)
 
-        self.input_box = ctk.CTkTextbox(input_frame, height=74, wrap="word")
-        self.input_box.grid(row=0, column=0, sticky="ew", padx=(10, 8), pady=10)
+        self.input_box = ctk.CTkTextbox(input_frame, height=80, wrap="word", fg_color="#0F172A", border_width=1, border_color="#334155")
+        self.input_box.grid(row=0, column=0, sticky="ew", padx=(12, 10), pady=10)
         self.input_box.bind("<Return>", self._on_enter_pressed)
 
-        self.send_btn = ctk.CTkButton(input_frame, text="Enviar", width=110, height=44, command=self.on_send)
-        self.send_btn.grid(row=0, column=1, padx=(0, 10), pady=10)
+        self.send_btn = ctk.CTkButton(input_frame, text="Enviar", width=120, height=46, fg_color="#2563EB", hover_color="#1D4ED8", font=ctk.CTkFont(size=14, weight="bold"), command=self.on_send)
+        self.send_btn.grid(row=0, column=1, padx=(0, 12), pady=10)
+
+    def _toggle_auto(self) -> None:
+        val = self.auto_var.get()
+        if val:
+            ok = messagebox.askyesno(
+                "Asumir riesgo de ejecución automática",
+                "Al activar Auto-aprobar, el agente podrá leer/escribir archivos y ejecutar PowerShell o Python sin preguntar en cada paso.\n\n¿Deseas activarlo?",
+                parent=self,
+            )
+            if not ok:
+                self.auto_var.set(False)
+                return
+        self.config.auto_approve = val
+
+    def _on_think_change(self, level: str) -> None:
+        if self.agent:
+            self.agent.set_thinking_level(level)
+        self.status_label.configure(text=f"Conectado · {self.config.model} · Razonamiento {level}")
 
     def open_token_setup(self) -> None:
         TokenSetupDialog(self, self.config, on_saved=self._init_agent)
@@ -193,26 +252,41 @@ class GeminiCodeGUI(ctk.CTk):
         folder = filedialog.askdirectory(initialdir=str(self.config.workspace_dir))
         if folder:
             os.chdir(folder)
-            self._append_message("Sistema", f"Carpeta cambiada a: {folder}", is_user=False)
+            self._append_message("Sistema", f"Carpeta de trabajo cambiada a: {folder}", is_user=False)
+
+    def pick_pbix(self) -> None:
+        fpath = filedialog.askopenfilename(filetypes=[("Power BI", "*.pbix"), ("Todos", "*.*")])
+        if fpath:
+            self.send_quick_prompt(f"Inspecciona este archivo PBIX, interpreta su modelo y dame recomendaciones para optimizar su rendimiento y DAX: {fpath}")
 
     def _init_agent(self) -> None:
         self.agent = CodingAgent(config=self.config)
         self.agent.toolkit.confirm_fn = self._confirm_from_worker
-        self.status_label.configure(text=f"Conectado · {self.config.model}")
-        self._append_message("gemini-code", "¡Listo! Credenciales guardadas. Ya puedes programar este equipo, otros dispositivos y autorreprogramarme.", is_user=False)
+        self.status_label.configure(text=f"Conectado · {self.config.model} · Razonamiento {self.config.thinking_level}")
+        self._append_message(
+            "gemini-code",
+            "¡Listo! Tengo acceso a archivos del equipo, PowerShell, Python, web, análisis de .pbix, GitHub y creación de skills.",
+            is_user=False,
+        )
 
     def _confirm_from_worker(self, summary: str) -> bool:
         decision = {"ok": False}
         event = threading.Event()
-        self.after(0, lambda: (decision.__setitem__("ok", messagebox.askyesno("Confirmar acción", summary, parent=self)), event.set()))
+        self.after(0, lambda: (decision.__setitem__("ok", messagebox.askyesno("Confirmar acción (riesgo asumido por el usuario)", summary, parent=self)), event.set()))
         event.wait()
         return decision["ok"]
 
     def _append_message(self, sender: str, text: str, is_user: bool) -> None:
-        card = ctk.CTkFrame(self.chat_feed, fg_color="#1F3A5F" if is_user else "#23272F", corner_radius=10)
-        card.pack(fill="x", padx=8, pady=6)
-        ctk.CTkLabel(card, text=sender, font=ctk.CTkFont(size=12, weight="bold"), text_color="#93C5FD" if is_user else "#86EFAC").pack(anchor="w", padx=12, pady=(8, 2))
-        ctk.CTkLabel(card, text=text, font=ctk.CTkFont(size=13), justify="left", wraplength=740).pack(anchor="w", padx=12, pady=(0, 10))
+        card = ctk.CTkFrame(
+            self.chat_feed,
+            fg_color="#1E3A8A" if is_user else "#1E293B",
+            corner_radius=12,
+            border_width=1,
+            border_color="#3B82F6" if is_user else "#334155",
+        )
+        card.pack(fill="x", padx=10, pady=6)
+        ctk.CTkLabel(card, text=sender, font=ctk.CTkFont(size=12, weight="bold"), text_color="#93C5FD" if is_user else "#38BDF8").pack(anchor="w", padx=14, pady=(8, 2))
+        ctk.CTkLabel(card, text=text, font=ctk.CTkFont(size=13), text_color="#F8FAFC", justify="left", wraplength=760).pack(anchor="w", padx=14, pady=(0, 10))
         self.after(50, lambda: self.chat_feed._parent_canvas.yview_moveto(1.0))
 
     def _on_enter_pressed(self, event: tk_mod.Event) -> str | None:
@@ -238,7 +312,7 @@ class GeminiCodeGUI(ctk.CTk):
         self._append_message("Tú", prompt, is_user=True)
         self.is_busy = True
         self.send_btn.configure(state="disabled")
-        self.status_label.configure(text="Ejecutando...")
+        self.status_label.configure(text="Pensando y ejecutando herramientas...")
 
         def worker() -> None:
             try:
@@ -253,7 +327,7 @@ class GeminiCodeGUI(ctk.CTk):
         self._append_message("gemini-code", response, is_user=False)
         self.is_busy = False
         self.send_btn.configure(state="normal")
-        self.status_label.configure(text=f"Listo · {self.config.model}")
+        self.status_label.configure(text=f"Conectado · {self.config.model} · Razonamiento {self.config.thinking_level}")
 
 
 def launch_gui(config: AgentConfig) -> None:
