@@ -28,7 +28,7 @@ def main() -> int:
         "--noconfirm",
         str(entry),
     ]
-    return [invalid URL](cmd, cwd=str(root))
+      return subprocess.run(cmd, cwd=str(root)).returncode
 
 
 if __name__ == "__main__":
