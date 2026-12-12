@@ -174,5 +174,5 @@ class GeminiCodeGUI:
             httpd.serve_forever()
 
 
-def launch_gui() -> None:
-    GeminiCodeGUI().run()
+def launch_gui(config: AgentConfig | None = None) -> None:
+    GeminiCodeGUI(config=config).run()

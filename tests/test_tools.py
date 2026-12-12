@@ -27,7 +27,7 @@ if "google.genai" not in sys.modules:
 
 from gemini_code.agent import CodingAgent, discover_and_test_aux_models
 from gemini_code.config import AUX_PROVIDERS, AgentConfig
-from gemini_code.gui import WebBridge, _get_web_ui_dir
+from gemini_code.gui import GeminiCodeGUI, WebBridge, _get_web_ui_dir, launch_gui
 from gemini_code.tools import ToolKit
 
 
@@ -114,6 +114,8 @@ class TestToolKit(unittest.TestCase):
         state = bridge.get_state()
         self.assertEqual(state["skills_count"], 20)
         self.assertIn("nvidia_nim", state["providers"])
+        with patch.object(GeminiCodeGUI, "run", return_value=None):
+            launch_gui(self.cfg)
 
     def test_six_free_providers_ai_eval_and_presets(self) -> None:
         for p in ("nvidia_nim", "groq", "openrouter", "mistral", "cerebras", "ollama_local"):
