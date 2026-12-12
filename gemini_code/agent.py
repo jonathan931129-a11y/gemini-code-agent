@@ -395,7 +395,7 @@ class CodingAgent:
             total = h * 3600 + m * 60 + s
             if total > 0:
                 return total
-        m_sec = re.search(r"(?:retry(?:Delay| in)?[:=\s'"]*)(\d+(?:\.\d+)?)s", err_msg, re.IGNORECASE)
+        m_sec = re.search(r'(?:retry(?:Delay| in)?[:=\s\'"]*)(\d+(?:\.\d+)?)s', err_msg, re.IGNORECASE)
         if m_sec:
             return float(m_sec.group(1))
         low = err_msg.lower()

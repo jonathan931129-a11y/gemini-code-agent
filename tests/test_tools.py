@@ -154,6 +154,7 @@ class TestToolKit(unittest.TestCase):
                 "nvidia/llama-3.1-nemotron-70b-instruct": {"engine": "aux", "tier": "PESADO", "rapida": 8, "codigo": 10, "datos_bi": 8, "latency_ms": 300},
             },
         })
+        self.cfg.use_aux_compressor = False
         agent = CodingAgent(self.cfg)
         calls = {"n": 0, "nemotron_prompt": ""}
 
