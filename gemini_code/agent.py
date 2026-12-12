@@ -20,6 +20,7 @@ from google import genai
 from google.genai import types
 
 from .builtin_skills import ensure_builtin_skills
+from .external_skills import ensure_external_skills
 from .config import AgentConfig, get_app_home
 from .tools import ToolKit
 
@@ -306,11 +307,15 @@ class CodingAgent:
         self.console = console or Console()
         self.toolkit = ToolKit(config=config, confirm_fn=self._confirm_action)
         self.skill_catalog = ensure_builtin_skills()
+        self.external_skills = ensure_external_skills()
         self.client = genai.Client(api_key=config.api_key)
         self.tracker = TokenTracker(last_model_used=config.model)
         self.shared_ctx = SharedContextMemory()
         self.chats: dict[str, Any] = {}
         self.cooldowns: dict[str, float] = {}
+        self.is_running: bool = False
+        self.current_task: str = 'Listo'
+        self.task_steps: list[dict[str, str]] = []
         self._openai_tools = self._build_openai_tool_schemas()
 
     def _build_openai_tool_schemas(self) -> list[dict[str, Any]]:
@@ -362,7 +367,8 @@ class CodingAgent:
 
     def _build_system_instruction(self) -> str:
         skills_lines = "\n".join(f"- {n}: {d}" for n, d in self.skill_catalog)
-        prompt = f"{BASE_SYSTEM_PROMPT}\nSkills avanzadas preinstaladas (ejecútalas con run_skill):\n{skills_lines}"
+        ext_names = ", ".join(s["name"] for s in self.external_skills[:20])
+        prompt = f"{BASE_SYSTEM_PROMPT}\nSkills avanzadas preinstaladas (ejecútalas con run_skill):\n{skills_lines}\nAdemás tienes {len(self.external_skills)} skills externas SKILL.md (usa skill_hub con action=search/load/install; ej: {ext_names}...)."
         mem_file = get_app_home() / "memory.md"
         if mem_file.exists():
             mem = mem_file.read_text(encoding="utf-8").strip()
@@ -422,6 +428,18 @@ class CodingAgent:
             eta = f"{hrs}h {mins}m" if hrs else (f"{mins}m {secs}s" if mins else f"{secs}s")
             out.append({"model": m, "remaining_s": rem, "eta": eta})
         return out
+
+    def _log_task(self, phase: str, detail: str, model: str = '') -> None:
+        self.current_task = f'{phase}: {detail}'[:120]
+        self.task_steps.append({'phase': phase, 'detail': detail[:200], 'model': model})
+
+    def get_activity(self) -> dict[str, Any]:
+        return {
+            'running': self.is_running,
+            'current_task': self.current_task,
+            'steps': list(self.task_steps[-30:]),
+            'changes': list(getattr(self.toolkit, 'changes_log', [])[-20:]),
+        }
 
     def get_table_count(self) -> int:
         profiles = self.config.load_model_profiles()
@@ -610,7 +628,12 @@ class CodingAgent:
             self.reset_chat()
             self.tracker.turn_count = 1
 
+        self.is_running = True
+        self.task_steps.clear()
+        if hasattr(self.toolkit, 'reset_turn_logs'):
+            self.toolkit.reset_turn_logs()
         tier, category, depurado = self._route_and_purify(prompt, force_complexity=force_complexity)
+        self._log_task('Enrutamiento', f'{category} ({tier})')
         icon = "⚡" if tier == "fast" else "🧠"
         think = "LOW" if tier == "fast" else (self.config.thinking_level or "LOW")
 

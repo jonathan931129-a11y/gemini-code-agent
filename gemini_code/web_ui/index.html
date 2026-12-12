@@ -107,6 +107,14 @@
   .skill-card p { margin: 0; font-size: 11.5px; color: var(--muted); line-height: 1.4; }
   .btn-sec { background: var(--surface-2); color: var(--text); border: 1px solid var(--border); border-radius: 10px; padding: 9px 14px; cursor: pointer; font-size: 13px; }
   .status-box { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; font-size: 12px; color: var(--ok); white-space: pre-wrap; display: none; }
+
+.trace-box{margin-top:8px;border:1px solid rgba(148,163,184,.2);border-radius:10px;padding:8px 10px;background:rgba(15,23,42,.55);font-size:12px}
+.trace-box summary{cursor:pointer;color:#93c5fd;font-weight:600;user-select:none}
+.trace-step{padding:3px 0;border-bottom:1px dashed rgba(148,163,184,.12);color:#cbd5e1}
+.diff-pre{background:#090d16;border-radius:8px;padding:8px;overflow-x:auto;font-family:monospace;font-size:11px;line-height:1.4;margin:4px 0}
+.diff-add{color:#4ade80}
+.diff-del{color:#f87171}
+.live-activity{border:1px solid rgba(59,130,246,.35);background:rgba(30,58,138,.2);border-radius:12px;padding:10px 14px;font-size:13px;color:#bfdbfe;margin:8px 0}
 </style>
 </head>
 <body>
@@ -116,7 +124,7 @@
       <div class="brand-dot"></div>
       <div>
         <h1>Gemini Code</h1>
-        <span>Mesa de IAs · 20 Skills</span>
+        <span>Mesa de IAs · Skills y Complementos</span>
       </div>
     </div>
 
@@ -127,8 +135,12 @@
       <span class="badge ok" id="mesaBadge">0 IAs</span>
     </button>
     <button class="nav-btn" onclick="openSkillsModal()">
-      <span>20 Skills Avanzadas</span>
-      <span class="badge" id="skillsBadge">20</span>
+      <span>Skills Avanzadas</span>
+      <span class="badge" id="skillsBadge">29</span>
+    </button>
+    <button class="nav-btn" onclick="openPluginsModal()">
+      <span>Complementos</span>
+      <span class="badge">Instalar</span>
     </button>
     <button class="nav-btn" onclick="openAgentModal()">
       <span>+ Programar Agente</span>
@@ -164,7 +176,7 @@
     <section class="chat-feed" id="chatFeed">
       <div class="welcome" id="welcomeBox">
         <h2>Mesa de IAs lista</h2>
-        <p>Gemini, NVIDIA NIM, Groq, OpenRouter, Mistral, Cerebras y Ollama comparten contexto y ejecutan 20 skills locales (PBIX, .pbiviz, ADB/MTK, Java, HTML, APK, Oracle, SAP y navegador virtual).</p>
+        <p>Gemini, NVIDIA NIM, Groq, OpenRouter, Mistral, Cerebras y Ollama comparten contexto y ejecutan 100 skills locales y externas (PBIX, .pbiviz, ADB/MTK, Java, HTML, APK, Oracle, SAP y navegador virtual).</p>
         <div class="chips">
           <button class="chip" onclick="usePrompt('Lista mis archivos recientes en Descargas')">Archivos recientes</button>
           <button class="chip" onclick="usePrompt('Usa pbix_engineer para inspeccionar un archivo .pbix')">Inspeccionar .pbix</button>
@@ -185,6 +197,8 @@
               <option value="facil">Ruta: Rápida (Ligero)</option>
               <option value="compleja">Ruta: Profunda (Pesado)</option>
             </select>
+            <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:#cbd5e1;cursor:pointer"><input type="checkbox" id="chkTasks" checked onchange="toggleTraceVisibility()"> Ver tareas</label>
+            <label style="display:flex;align-items:center;gap:4px;font-size:12px;color:#cbd5e1;cursor:pointer"><input type="checkbox" id="chkChanges" checked onchange="toggleTraceVisibility()"> Ver cambios</label>
           </div>
           <button class="btn-primary" id="sendBtn" onclick="sendMessage()">Enviar</button>
         </div>
@@ -246,12 +260,47 @@
 <div class="modal-bg" id="skillsModal">
   <div class="modal">
     <div class="modal-head">
-      <h3>20 Skills Avanzadas Preinstaladas</h3>
+      <h3 id="skillsModalTitle">Skills Base + Externas (SKILL.md)</h3>
       <button class="btn-sec" onclick="closeModal('skillsModal')">Cerrar</button>
     </div>
     <div class="modal-body">
-      <input type="text" id="skillSearch" placeholder="Buscar skill (pbix, adb, java, oracle, sap, html, browser...)" oninput="renderSkills()" />
+      <div style="display:flex;gap:8px;margin-bottom:10px;flex-wrap:wrap">
+        <button class="btn-sec" id="tabBaseSkills" onclick="setSkillTab('base')">Skills Base (<span id="baseSkillsCnt">0</span>)</button>
+        <button class="btn-sec" id="tabExtSkills" onclick="setSkillTab('ext')">50+ Externas SKILL.md (<span id="extSkillsCnt">0</span>)</button>
+      </div>
+      <div style="display:flex;gap:8px;margin-bottom:10px">
+        <input type="text" id="extSkillInput" placeholder="Instalar SKILL.md desde GitHub (ej. anthropics/skills) o ruta local..." style="flex:1;margin:0" />
+        <button class="btn-pri" onclick="installExternalSkill()">Instalar</button>
+      </div>
+      <input type="text" id="skillSearch" placeholder="Buscar skill (pbix, docx, security, react, postgres, seo, docker...)" oninput="renderSkills()" />
       <div class="skills-grid" id="skillsGrid"></div>
+    </div>
+  </div>
+</div>
+
+
+<!-- Modal Complementos -->
+<div class="modal-bg" id="pluginsModal">
+  <div class="modal">
+    <div class="modal-head">
+      <h3>Instalar Complementos del Sistema</h3>
+      <button class="btn-sec" onclick="closeModal('pluginsModal')">Cerrar</button>
+    </div>
+    <div class="modal-body">
+      <div class="skills-grid">
+        <div class="skill-card" onclick="installPlugin('pip', 'pbixray')"><b>PBIXRay (Leer datos .pbix cerrado)</b><p>Decodifica tablas, datos, peso por columna y DAX sin abrir Power BI Desktop.</p></div>
+        <div class="skill-card" onclick="installPlugin('winget', 'TabularEditor.TabularEditor2')"><b>Tabular Editor 2 (Power BI DAX)</b><p>Permite crear y editar medidas DAX directo en archivos .pbix abiertos.</p></div>
+        <div class="skill-card" onclick="installPlugin('pip', 'playwright')"><b>Playwright + Chromium</b><p>Navegador virtual completo para clics, formularios y automatización web.</p></div>
+        <div class="skill-card" onclick="installPlugin('npm', 'powerbi-visuals-tools')"><b>Power BI Visuals (pbiviz)</b><p>Compila objetos visuales personalizados .pbiviz con Node/TypeScript.</p></div>
+        <div class="skill-card" onclick="installPlugin('winget', 'Skylot.jadx')"><b>JADX (Inspección APK/Java)</b><p>Descompila APKs y JARs para analizar su arquitectura y reconstruir código.</p></div>
+        <div class="skill-card" onclick="installPlugin('winget', 'Google.PlatformTools')"><b>ADB &amp; Fastboot (Android/MTK)</b><p>Herramientas oficiales para diagnóstico y flasheo por USB.</p></div>
+        <div class="skill-card" onclick="installPlugin('pip', 'oracledb')"><b>Oracle DB Driver</b><p>Conector Python oficial para consultas SQL en Oracle Database.</p></div>
+        <div class="skill-card" onclick="installPlugin('pip', 'python-pptx')"><b>Presentaciones (python-pptx)</b><p>Genera presentaciones ejecutivas .pptx con diseño comercial.</p></div>
+        <div class="skill-card" onclick="installPlugin('pip', 'edge-tts')"><b>Voz IA (edge-tts)</b><p>Genera audios narrados en español natural para videos y demos.</p></div>
+        <div class="skill-card" onclick="installPlugin('winget', 'Gyan.FFmpeg')"><b>FFmpeg (Video y Audio)</b><p>Renderiza videos .mp4 combinando diapositivas, código y audio.</p></div>
+        <div class="skill-card" onclick="installPlugin('pip', 'openpyxl')"><b>Excel &amp; Office (openpyxl)</b><p>Lectura y exportación avanzada de libros .xlsx.</p></div>
+      </div>
+      <div class="status-box" id="pluginStatus"></div>
     </div>
   </div>
 </div>
@@ -275,6 +324,7 @@
 </div>
 
 <script>
+let state = {};
 let allSkills = [];
 let providerDefaults = {};
 
@@ -301,19 +351,52 @@ function formatText(txt) {
   return html;
 }
 
-function addMsg(role, text, meta='') {
+function formatDiff(diffText) {
+  return (diffText || '').split('\n').map(line => {
+    const esc = escapeHtml(line);
+    if (line.startsWith('+') && !line.startsWith('+++')) return `<div class="diff-add">${esc}</div>`;
+    if (line.startsWith('-') && !line.startsWith('---')) return `<div class="diff-del">${esc}</div>`;
+    return `<div>${esc}</div>`;
+  }).join('');
+}
+
+function renderActivityHtml(act) {
+  if (!act) return '';
+  const steps = act.steps || [];
+  const changes = act.changes || [];
+  if (!steps.length && !changes.length) return '';
+  const showT = document.getElementById('chkTasks')?.checked !== false;
+  const showC = document.getElementById('chkChanges')?.checked !== false;
+  const stepsHtml = steps.map(s => `<div class="trace-step"><b>${escapeHtml(s.phase || 'Paso')}</b>${s.model ? ' ['+escapeHtml(s.model)+']' : ''}: ${escapeHtml(s.detail || '')}</div>`).join('');
+  const changesHtml = changes.map(c => `<div style="margin-top:6px"><b>${escapeHtml(c.action || 'editado')}</b>: <code>${escapeHtml(c.path || '')}</code><div class="diff-pre">${formatDiff(c.diff)}</div></div>`).join('');
+  return `<details class="trace-box" open>
+    <summary>Actividad de la IA (${steps.length} tareas · ${changes.length} cambios)</summary>
+    <div class="trace-tasks" style="display:${showT ? 'block' : 'none'};margin-top:6px">${stepsHtml || '<span style="opacity:.6">Sin tareas registradas.</span>'}</div>
+    <div class="trace-changes" style="display:${showC ? 'block' : 'none'};margin-top:6px">${changesHtml || '<span style="opacity:.6">Sin cambios en archivos.</span>'}</div>
+  </details>`;
+}
+
+function toggleTraceVisibility() {
+  const showT = document.getElementById('chkTasks')?.checked !== false;
+  const showC = document.getElementById('chkChanges')?.checked !== false;
+  document.querySelectorAll('.trace-tasks').forEach(el => el.style.display = showT ? 'block' : 'none');
+  document.querySelectorAll('.trace-changes').forEach(el => el.style.display = showC ? 'block' : 'none');
+}
+
+function addMsg(role, text, meta='', activity=null) {
   const wb = document.getElementById('welcomeBox');
   if (wb) wb.remove();
   const feed = document.getElementById('chatFeed');
   const div = document.createElement('div');
   div.className = 'msg ' + role;
-  div.innerHTML = (meta ? `<div class="msg-meta">${escapeHtml(meta)}</div>` : '') + `<div class="bubble">${formatText(text)}</div>`;
+  div.innerHTML = (meta ? `<div class="msg-meta">${escapeHtml(meta)}</div>` : '') + `<div class="bubble">${formatText(text)}${renderActivityHtml(activity)}</div>`;
   feed.appendChild(div);
   feed.scrollTop = feed.scrollHeight;
 }
 
 function updateMeters(st) {
   if (!st) return;
+  state = st;
   const cds = st.cooldowns || [];
   const mb = document.getElementById('mesaBadge');
   mb.textContent = cds.length ? `${(st.table_count||0)-cds.length}/${st.table_count||0} IAs` : `${st.table_count || 0} IAs`;
@@ -376,11 +459,35 @@ async function sendMessage() {
   addMsg('user', txt, 'Tú');
   const btn = document.getElementById('sendBtn');
   btn.disabled = true; btn.textContent = 'Pensando...';
+  const feed = document.getElementById('chatFeed');
+  const liveBox = document.createElement('div');
+  liveBox.className = 'live-activity';
+  liveBox.innerHTML = '<b>Tarea actual:</b> Iniciando Mesa de IAs...';
+  feed.appendChild(liveBox);
+  feed.scrollTop = feed.scrollHeight;
+
+  const poller = setInterval(async () => {
+    try {
+      const st = await api('get_state');
+      const act = st?.activity;
+      if (act) {
+        const showT = document.getElementById('chkTasks')?.checked !== false;
+        const lastSteps = showT ? (act.steps || []).slice(-4).map(s => `<div>• ${escapeHtml(s.phase)}: ${escapeHtml(s.detail)}</div>`).join('') : '';
+        liveBox.innerHTML = `<b>Tarea actual:</b> ${escapeHtml(act.current_task || 'Procesando...')}${lastSteps}`;
+        feed.scrollTop = feed.scrollHeight;
+      }
+    } catch (_) {}
+  }, 700);
+
   try {
     const res = await api('send_prompt', txt, comp);
-    addMsg('bot', res.reply || res.error || 'Sin respuesta', `${res.route || ''} · ${res.model || ''}`);
+    clearInterval(poller);
+    liveBox.remove();
+    addMsg('bot', res.reply || res.error || 'Sin respuesta', `${res.route || ''} · ${res.model || ''}`, res.activity || res.state?.activity);
     updateMeters(res.state);
   } catch (err) {
+    clearInterval(poller);
+    liveBox.remove();
     addMsg('bot', 'Error: ' + err, 'Sistema');
   } finally {
     btn.disabled = false; btn.textContent = 'Enviar';
@@ -451,20 +558,51 @@ function openSkillsModal() {
   openModal('skillsModal');
 }
 
+let skillTab = 'base';
+function setSkillTab(tab) {
+  skillTab = tab;
+  renderSkills();
+}
+async function installExternalSkill() {
+  const inp = document.getElementById('extSkillInput');
+  const src = (inp.value || '').trim();
+  if (!src) return;
+  addMsg('system', 'Instalando skill externa: ' + src + ' ...');
+  const res = await api('install_external_skill', src);
+  if (res && res.state) applyState(res.state);
+  addMsg('system', res?.output || 'Instalación completada.');
+  inp.value = '';
+  skillTab = 'ext';
+  renderSkills();
+}
 function renderSkills() {
   const q = (document.getElementById('skillSearch').value || '').toLowerCase();
-  const grid = document.getElementById('skillsGrid');
-  grid.innerHTML = '';
-  allSkills.filter(s => s.name.toLowerCase().includes(q) || s.description.toLowerCase().includes(q)).forEach(s => {
-    const card = document.createElement('div');
-    card.className = 'skill-card';
-    card.innerHTML = `<b>${escapeHtml(s.name)}</b><p>${escapeHtml(s.description)}</p>`;
-    card.onclick = () => {
-      closeModal('skillsModal');
-      usePrompt(`Usa la skill ${s.name} para: `);
-    };
-    grid.appendChild(card);
-  });
+  const baseList = state.skills || [];
+  const extList = state.external_skills || [];
+  document.getElementById('baseSkillsCnt').textContent = baseList.length;
+  document.getElementById('extSkillsCnt').textContent = extList.length;
+  const srcList = skillTab === 'ext' ? extList : baseList;
+  const list = srcList.filter(s => !q || s.name.toLowerCase().includes(q) || (s.description||'').toLowerCase().includes(q) || (s.category||'').toLowerCase().includes(q));
+  document.getElementById('skillsGrid').innerHTML = list.map(s =>
+    `<div class="skill-card" onclick="useSkillPrompt('${s.name}', '${skillTab}')"><b>${s.name}</b>${s.category ? ' <small style="opacity:.7">['+s.category+']</small>' : ''}<p>${s.description || ''}</p></div>`
+  ).join('') || '<p style="opacity:.7">Sin coincidencias.</p>';
+}
+function useSkillPrompt(name, tab) {
+  closeModal('skillsModal');
+  const inp = document.getElementById('promptInput');
+  inp.value = tab === 'ext' ? `Aplica la skill externa ${name} (cárgala con skill_hub) en: ` : `Usa la skill ${name} para: `;
+  inp.focus();
+}
+function openPluginsModal() {
+  document.getElementById('pluginStatus').style.display = 'none';
+  openModal('pluginsModal');
+}
+async function installPlugin(kind, pkg) {
+  const box = document.getElementById('pluginStatus');
+  box.style.display = 'block';
+  box.textContent = `Instalando ${pkg}... esto puede tardar unos segundos.`;
+  const res = await api('install_plugin', kind, pkg);
+  box.textContent = res.output || 'Proceso finalizado.';
 }
 
 function openAgentModal() { openModal('agentModal'); }

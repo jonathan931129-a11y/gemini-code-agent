@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import csv
 import html
+import difflib
 import json
 import os
 import platform
@@ -28,6 +29,16 @@ class ToolKit:
         self.config = config
         self.confirm_fn = confirm_fn or (lambda msg: True)
         self.reload_requested = False
+        self.changes_log: list[dict[str, str]] = []
+        self.events_log: list[dict[str, str]] = []
+
+    def reset_turn_logs(self) -> None:
+        self.changes_log.clear()
+        self.events_log.clear()
+
+    def _record_change(self, action: str, target: Path, before: str, after: str) -> None:
+        diff_lines = list(difflib.unified_diff(before.splitlines(), after.splitlines(), fromfile=f'a/{target.name}', tofile=f'b/{target.name}', lineterm=''))
+        self.changes_log.append({'action': action, 'path': str(target), 'diff': '\n'.join(diff_lines[:60])})
 
     def _ask_confirmation(self, action_summary: str) -> bool:
         if self.config.auto_approve:
@@ -91,8 +102,11 @@ class ToolKit:
             target = Path(path).expanduser().resolve()
             if not self._ask_confirmation(f"Escribir archivo en {target} ({len(content)} chars)"):
                 return "Cancelado por el usuario."
+            before = target.read_text(encoding='utf-8', errors='ignore') if target.is_file() else ''
+            act = 'editado' if target.is_file() else 'creado'
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_text(content, encoding="utf-8")
+            self._record_change(act, target, before, content)
             return f"Guardado: {target}"
         except Exception as exc:
             return f"Error: {exc}"
@@ -107,7 +121,9 @@ class ToolKit:
                 return "Error: 'old_text' debe coincidir exactamente una vez."
             if not self._ask_confirmation(f"Editar {target}"):
                 return "Cancelado por el usuario."
-            target.write_text(original.replace(old_text, new_text, 1), encoding="utf-8")
+            updated = original.replace(old_text, new_text, 1)
+            target.write_text(updated, encoding="utf-8")
+            self._record_change('editado', target, original, updated)
             return f"Actualizado: {target}"
         except Exception as exc:
             return f"Error: {exc}"

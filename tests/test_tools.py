@@ -26,6 +26,7 @@ if "google.genai" not in sys.modules:
         sys.modules["google.genai.types"] = genai_mod.types
 
 from gemini_code.agent import CodingAgent, discover_and_test_aux_models
+from gemini_code.builtin_skills import BUILTIN_SKILLS, ensure_builtin_skills
 from gemini_code.config import AUX_PROVIDERS, AgentConfig
 from gemini_code.gui import GeminiCodeGUI, WebBridge, _get_web_ui_dir, launch_gui
 from gemini_code.tools import ToolKit
@@ -69,6 +70,8 @@ class TestToolKit(unittest.TestCase):
         self.assertIn("1: x = 1", self.kit.read_file(str(fpath)))
         res_edit = self.kit.edit_file(str(fpath), "y = 2", "y = 42")
         self.assertIn("Actualizado:", res_edit)
+        self.assertGreaterEqual(len(self.kit.changes_log), 2)
+        self.assertIn("+y = 42", self.kit.changes_log[-1]["diff"])
 
     def test_inspect_dataset_csv(self) -> None:
         csv_path = Path(self.tmp.name) / "ventas.csv"
@@ -86,10 +89,11 @@ class TestToolKit(unittest.TestCase):
             },
         })
         agent = CodingAgent(self.cfg)
-        self.assertEqual(len(agent.skill_catalog), 20)
+        self.assertEqual(len(agent.skill_catalog), 38)
+        self.assertEqual(len(agent.external_skills), 62)
         skill_names = {name for name, _ in agent.skill_catalog}
         self.assertTrue(
-            {"pbix_engineer", "virtual_browser_learner", "adb_fastboot_mtk", "app_apk_builder", "oracle_sap_enterprise"}.issubset(skill_names)
+            {"pbix_deep_analyzer", "os_rebuilder_studio", "executive_deck_pro", "media_studio_pro", "github_ops_pro", "plugin_manager", "claude_word_docx", "claude_frontend_studio", "claude_skill_creator", "claude_mcp_bridge", "skill_hub"}.issubset(skill_names)
         )
         tool_names = {t["function"]["name"] for t in agent._openai_tools}
         self.assertIn("run_skill", tool_names)
@@ -112,7 +116,9 @@ class TestToolKit(unittest.TestCase):
         self.assertTrue(index_html.is_file())
         bridge = WebBridge(self.cfg)
         state = bridge.get_state()
-        self.assertEqual(state["skills_count"], 20)
+        self.assertEqual(state["base_skills_count"], 38)
+        self.assertEqual(state["external_skills_count"], 62)
+        self.assertEqual(state["skills_count"], 100)
         self.assertIn("nvidia_nim", state["providers"])
         with patch.object(GeminiCodeGUI, "run", return_value=None):
             launch_gui(self.cfg)
@@ -190,6 +196,94 @@ class TestToolKit(unittest.TestCase):
         self.assertTrue(agent._is_available("mistralai/mistral-large-4-1t-a52b"))
         self.assertEqual(agent.get_cooldown_status(), [])
 
+
+
+    def test_pbix_deep_analyzer_and_design_kit(self) -> None:
+        import zipfile
+        pbix_path = Path(self.tmp.name) / "ventas.pbix"
+        layout = {
+            "filters": json.dumps([{"name": "f_global"}]),
+            "sections": [{
+                "displayName": "Resumen Ventas",
+                "filters": "[]",
+                "visualContainers": [{
+                    "x": 10, "y": 20, "width": 300, "height": 200,
+                    "filters": "[]",
+                    "config": json.dumps({"singleVisual": {"visualType": "barChart", "projections": {"Y": [{}]}}}),
+                }],
+            }],
+        }
+        schema = {
+            "model": {
+                "tables": [{"name": "Ventas", "measures": [{"name": "Total", "expression": "SUMX(FILTER(ALL(Ventas), Ventas[M]>0), Ventas[M])"}]}],
+                "relationships": [{"fromTable": "Ventas", "toTable": "Calendario", "crossFilteringBehavior": "bothDirections"}],
+            }
+        }
+        with zipfile.ZipFile(pbix_path, "w") as zf:
+            zf.writestr("Report/Layout", json.dumps(layout).encode("utf-16-le"))
+            zf.writestr("DataModelSchema", json.dumps(schema).encode("utf-16-le"))
+
+        out_audit = self.kit.run_skill("pbix_deep_analyzer", json.dumps({"action": "full_audit", "path": str(pbix_path)}))
+        self.assertIn("Resumen Ventas", out_audit)
+        self.assertIn("barChart", out_audit)
+        self.assertIn("Optimizar", out_audit)
+
+        out_theme = self.kit.run_skill("pbix_design_kit", json.dumps({"action": "generate_theme", "output_dir": self.tmp.name}))
+        self.assertIn("theme_stitch_dark.json", out_theme)
+        self.assertTrue((Path(self.tmp.name) / "theme_stitch_dark.json").is_file())
+        out_svg = self.kit.run_skill("pbix_design_kit", json.dumps({"action": "generate_svg_icons", "output_dir": self.tmp.name}))
+        self.assertIn("Iconos SVG creados", out_svg)
+        self.assertIn("read_closed_data", Path("~/.gemini-code/skills/pbix_deep_analyzer.py").expanduser().read_text(encoding="utf-8"))
+
+
+
+    def test_github_cron_workflow_skill(self) -> None:
+        ensure_builtin_skills()
+        for s_name, (_d, s_code) in BUILTIN_SKILLS.items():
+            compile(s_code, f"<skill:{s_name}>", "exec")
+        out = self.kit.run_skill(
+            "github_ops_pro",
+            json.dumps({
+                "action": "create_cron_workflow",
+                "path": self.tmp.name,
+                "workflow": "nightly.yml",
+                "cron": "0 3 * * *",
+                "command": "python run_report.py",
+            }),
+        )
+        self.assertIn("nightly.yml", out)
+        yml_file = Path(self.tmp.name) / ".github" / "workflows" / "nightly.yml"
+        self.assertTrue(yml_file.is_file())
+        self.assertIn("0 3 * * *", yml_file.read_text(encoding="utf-8"))
+
+
+
+    def test_os_rebuilder_studio_inspect_artifact(self) -> None:
+        import zipfile
+        ensure_builtin_skills()
+        jar_p = Path(self.tmp.name) / "demo.jar"
+        with zipfile.ZipFile(jar_p, "w") as zf:
+            zf.writestr("META-INF/MANIFEST.MF", "Manifest-Version: 1.0\n")
+            zf.writestr("lib/arm64-v8a/libcore.so", b"ELF")
+        out = self.kit.run_skill("os_rebuilder_studio", json.dumps({"action": "inspect_artifact", "path": str(jar_p)}))
+        self.assertIn("demo.jar", out)
+        self.assertIn("libcore.so", out)
+        self.assertIn("research_software_specs", Path("~/.gemini-code/skills/os_rebuilder_studio.py").expanduser().read_text(encoding="utf-8"))
+
+
+
+    def test_claude_base_and_50_external_skills(self) -> None:
+        ensure_builtin_skills()
+        out_fe = self.kit.run_skill("claude_frontend_studio", json.dumps({"output_path": str(Path(self.tmp.name) / "ui.html"), "title": "Demo UI", "theme": "emerald"}))
+        self.assertIn("Frontend generado", out_fe)
+        self.assertTrue((Path(self.tmp.name) / "ui.html").is_file())
+
+        out_hub = self.kit.run_skill("skill_hub", json.dumps({"action": "search", "query": "postgres"}))
+        self.assertIn("supabase-postgres-best-practices", out_hub)
+
+        out_load = self.kit.run_skill("skill_hub", json.dumps({"action": "load", "name": "cloudflare-security-audit"}))
+        self.assertIn("cloudflare-security-audit", out_load)
+        self.assertIn("SSRF", out_load)
 
 if __name__ == "__main__":
     unittest.main()

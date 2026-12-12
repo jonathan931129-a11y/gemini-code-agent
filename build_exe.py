@@ -29,7 +29,7 @@ def main() -> int:
         "--hidden-import",
         "gemini_code.agent",
         "--hidden-import",
-        "gemini_code.builtin_skills",
+        "gemini_code.builtin_skills", "gemini_code.external_skills",
         "--hidden-import",
         "gemini_code.tools",
         "--hidden-import",

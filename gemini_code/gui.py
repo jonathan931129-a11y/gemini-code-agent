@@ -36,8 +36,12 @@ class WebBridge:
             {
                 "table_count": self.agent.get_table_count(),
                 "cooldowns": self.agent.get_cooldown_status(),
-                "skills_count": len(self.agent.skill_catalog),
+                "activity": self.agent.get_activity(),
+                "skills_count": len(self.agent.skill_catalog) + len(getattr(self.agent, "external_skills", [])),
+                "base_skills_count": len(self.agent.skill_catalog),
+                "external_skills_count": len(getattr(self.agent, "external_skills", [])),
                 "skills": [{"name": n, "description": d} for n, d in self.agent.skill_catalog],
+                "external_skills": [{"name": s["name"], "description": s["description"], "category": s.get("category", "Externa"), "source": s.get("source", "")} for s in getattr(self.agent, "external_skills", [])],
                 "presets": self.config.load_agent_presets(),
                 "thinking_level": self.config.thinking_level,
                 "api_key": self.config.api_key,
@@ -54,7 +58,7 @@ class WebBridge:
         try:
             reply = self.agent.ask(prompt, force_complexity=complexity)
             st = self.get_state()
-            return {"reply": reply, "model": st.get("model", ""), "route": st.get("route", ""), "state": st}
+            return {"reply": reply, "model": st.get("model", ""), "route": st.get("route", ""), "activity": st.get("activity", {}), "state": st}
         except Exception as exc:
             return {"error": str(exc), "state": self.get_state()}
 
@@ -106,6 +110,17 @@ class WebBridge:
         )
         self.config.save_agent_presets(presets)
         return presets
+
+    def install_plugin(self, kind: str, package: str) -> dict[str, Any]:
+        args = json.dumps({"action": f"install_{kind}", "package": package}, ensure_ascii=False)
+        out = self.agent.toolkit.run_skill("plugin_manager", args)
+        return {"output": out, "state": self.get_state()}
+
+    def install_external_skill(self, source: str) -> dict[str, Any]:
+        from .external_skills import ensure_external_skills, install_external_skill
+        out = install_external_skill(source)
+        self.agent.external_skills = ensure_external_skills()
+        return {"output": out, "state": self.get_state()}
 
     def pick_file(self) -> str:
         if self._window is not None:

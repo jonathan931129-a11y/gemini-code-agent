@@ -13,6 +13,10 @@ dependencies = [
     "pywebview>=5.0.0",
     "rich>=13.7.0",
     "python-dotenv>=1.0.0",
+    "pbixray>=0.5.0",
+    "edge-tts>=6.1.0",
+    "matplotlib>=3.8.0",
+    "python-pptx>=1.0.0",
 ]
 
 [project.optional-dependencies]
