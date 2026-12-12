@@ -16,6 +16,9 @@ jobs:
           - os: ubuntu-latest
             artifact_name: gemini-code-linux
             bin_name: gemini-code
+          - os: macos-latest
+            artifact_name: gemini-code-macos
+            bin_name: gemini-code
 
     runs-on: ${{ matrix.os }}
 
@@ -37,6 +40,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install -r requirements.txt
           pip install -e .
+
+      - name: Run unit tests
+        run: python -m unittest discover -s tests
 
       - name: Build standalone GUI executable
         run: python build_exe.py
