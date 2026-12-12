@@ -9,8 +9,9 @@ if __name__ == "__main__":
         raise
     except Exception:
         try:
-            from tkinter import Tk, messagebox
-            root = Tk()
+            import tkinter as tk
+            from tkinter import messagebox
+            root = tk.Tk()
             root.withdraw()
             messagebox.showerror("Error inesperado - gemini-code", traceback.format_exc())
         except Exception:

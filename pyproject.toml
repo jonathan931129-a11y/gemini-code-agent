@@ -4,12 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "gemini-code-agent"
-version = "0.2.0"
+version = "0.3.0"
+description = "Agente de IA con interfaz web moderna en PyWebView, Mesa de IAs multi-proveedor y 20 skills avanzadas."
+readme = "README.md"
 requires-python = ">=3.10"
-dependencies = ["google-genai>=1.0.0", "customtkinter>=5.2.2", "rich>=13.7.0", "python-dotenv>=1.0.0"]
+dependencies = [
+    "google-genai>=1.0.0",
+    "pywebview>=5.0.0",
+    "rich>=13.7.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.optional-dependencies]
+build = ["pyinstaller>=6.0.0"]
+serial = ["pyserial>=3.5"]
 
 [project.scripts]
 gemini-code = "gemini_code.cli:main"
 
 [tool.setuptools.packages.find]
 include = ["gemini_code*"]
+
+[tool.setuptools.package-data]
+gemini_code = ["web_ui/*.html"]
