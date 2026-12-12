@@ -30,12 +30,14 @@ Reglas:
 1. Inspecciona antes de editar (inspect_dataset, inspect_pbix, read_file por rangos).
 2. Tras editar código, pruébalo con run_python/run_powershell/run_shell y corrige si falla.
 3. Usa run_skill(skill_name, args_json) cuando exista una skill especializada en tu catálogo.
-4. Sé conciso en tus respuestas en español para ahorrar tokens.
+4. Mantén una conversación amable, clara y con contexto completo en español: explica tus hallazgos, cita cifras reales y propone el siguiente paso útil.
+5. NUNCA digas que falta sys.stdin o entorno interactivo ni entregues solo texto para copiar cuando pidan un archivo (.pptx, .docx, .xlsx, .pdf, .html): ejecuta run_skill directamente.
+6. Resuelve tus propios fallos: si una herramienta falla o falta un paquete, instala la dependencia (plugin_manager) o prueba otra ruta (ej. pbix_deep_analyzer con read_closed_data -> query_data) hasta entregar los datos reales al usuario.
 """
 
 HEAVY_PATTERN = re.compile(
     r"\b(pbix|power\s*bi|dax|m[eé]trica|analiza|modifica|refactor|depura|debug|arquitectura|"
-    r"optimiza|autorreprograma|reprogram|dataset|sqlite|dashboard|migra|construye|dise[ñn]a|adb|fastboot|mediatek|mtk)\b",
+    r"optimiza|autorreprograma|reprogram|dataset|sqlite|dashboard|migra|construye|dise[ñn]a|adb|fastboot|mediatek|mtk|presentaci[oó]n|pptx|powerpoint|docx|xlsx|pdf)\b",
     re.IGNORECASE,
 )
 DATA_BI_PATTERN = re.compile(r"\b(pbix|power\s*bi|dax|m[eé]trica|csv|xlsx|excel|sqlite|dataset|datos)\b", re.IGNORECASE)
@@ -208,7 +210,7 @@ def discover_and_test_aux_models(
         raw = json.loads(resp.read().decode("utf-8"))
 
     items = raw.get("data", []) if isinstance(raw, dict) else []
-    skip_words = ("embed", "whisper", "tts", "audio", "guard", "rerank", "clip", "sdxl", "flux", "image", "vision-only")
+    skip_words = ("embed", "whisper", "tts", "audio", "guard", "rerank", "clip", "sdxl", "flux", "image", "vision-only", "calibration", "reward", "shield", "parse", "ocr")
     candidates: list[str] = []
     for item in items:
         mid = str(item.get("id", "")).strip()
@@ -437,7 +439,7 @@ class CodingAgent:
         return {
             'running': self.is_running,
             'current_task': self.current_task,
-            'steps': list(self.task_steps[-30:]),
+            'steps': list((self.task_steps + getattr(self.toolkit, 'events_log', []))[-30:]),
             'changes': list(getattr(self.toolkit, 'changes_log', [])[-20:]),
         }
 
@@ -582,14 +584,26 @@ class CodingAgent:
                     messages.append({"role": "tool", "tool_call_id": tc.get("id", tname), "content": str(obs)[:3500]})
                 continue
 
-            # Respaldo ReAct por si el modelo escribió JSON en texto plano
-            match = re.search(r'\{\s*"tool"\s*:.*\}', content, re.S)
+            # Respaldo ReAct por si el modelo escribió JSON en texto plano ({"tool":...} o {"action":"<skill>",...})
+            skill_names = {n for n, _ in self.skill_catalog}
+            match = re.search(r'\{[\s\S]*\}', content)
             if match:
                 try:
                     call_obj = json.loads(match.group(0))
                     tname = call_obj.get("tool", "")
                     targs = call_obj.get("args", {}) or {}
+                    if not tname and call_obj.get("action") in skill_names:
+                        sname = call_obj.pop("action")
+                        if sname == "pbix_engineer" and "action" not in call_obj:
+                            call_obj["action"] = "edit_measure" if call_obj.get("measure") else "replace_text"
+                        tname = "run_skill"
+                        targs = {"skill_name": sname, "args_json": json.dumps(call_obj, ensure_ascii=False)}
+                    elif tname in skill_names and tname not in tool_map:
+                        sname = tname
+                        tname = "run_skill"
+                        targs = {"skill_name": sname, "args_json": json.dumps(targs, ensure_ascii=False)}
                     if tname in tool_map:
+                        self._log_task("Herramienta (ReAct)", f"{tname}({str(targs)[:90]})", model_name)
                         obs = tool_map[tname](**targs)
                         last_obs = str(obs)
                         if handoff_notes is not None:
@@ -600,6 +614,12 @@ class CodingAgent:
                 except Exception:
                     pass
 
+            if content and re.fullmatch(r'(?:\[D\]\s*[0-9a-fA-F]{10,}\s*)+', content.strip()):
+                if use_native_tools:
+                    use_native_tools = False
+                    messages[0]["content"] = sys_msg + '\nSi necesitas una herramienta, responde SOLO JSON: {"tool":"nombre","args":{...}}.'
+                    continue
+                raise RuntimeError(f"Respuesta inválida de tool-call ([D] hex) en {model_name}")
             return content or "Tarea ejecutada."
         try:
             messages.append({"role": "user", "content": "No ejecutes más herramientas. Resume los hallazgos anteriores y responde al usuario en español."})
@@ -670,6 +690,8 @@ class CodingAgent:
                     self.tracker.record(0, 0, 0, model_name, f"🤝 Mesa ({self.config.aux_provider}) [{category}:{score}/10]")
 
                 self.shared_ctx.add(prompt, ans, model_name)
+                self.is_running = False
+                self.current_task = 'Completado'
                 return ans
             except Exception as exc:
                 msg = str(exc)

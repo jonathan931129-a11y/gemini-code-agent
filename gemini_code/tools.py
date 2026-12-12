@@ -435,6 +435,7 @@ class ToolKit:
 
     def run_skill(self, skill_name: str, args_json: str = "{}") -> str:
         safe_name = re.sub(r"[^a-zA-Z0-9_-]", "_", skill_name)
+        self.events_log.append({'phase': 'Skill', 'detail': f'{safe_name}({args_json[:100]})', 'model': ''})
         target = get_skills_dir() / f"{safe_name}.py"
         if not target.is_file():
             return f"Error: '{safe_name}' no existe."

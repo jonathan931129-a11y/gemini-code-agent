@@ -1026,8 +1026,8 @@ if action == "batch_upsert":
 ''',
     ),
     "pbix_deep_analyzer": (
-        "Auditoría profunda de Power BI (.pbix) cerrado o abierto: lee páginas, visuales, filtros, Power Query M, peso por columna, medidas DAX y datos reales de tablas sin abrir Power BI Desktop vía pbixray (ARGS: {action, path, table, dax_query, limit}).",
-        '''import json, os, re, shutil, subprocess, tempfile, zipfile
+        "Auditoría completa de .pbix (páginas, visuales, filtros, Power Query M, medidas DAX) + lectura directa de valores numéricos/tablas sin abrir Power BI (pbixray) y proyecciones (ARGS: {action, path, table, dax_query, limit}).",
+        '''import json, os, re, subprocess, sys, zipfile
 from pathlib import Path
 
 action = ARGS.get("action", "full_audit")
@@ -1043,46 +1043,72 @@ def _find_pbi_port():
             return val
     return ""
 
+def _load_pbixray():
+    try:
+        from pbixray import PBIXRay
+        return PBIXRay
+    except ImportError:
+        try:
+            subprocess.run([sys.executable, "-m", "pip", "install", "-q", "pbixray"], capture_output=True, text=True, timeout=90)
+            from pbixray import PBIXRay
+            return PBIXRay
+        except Exception:
+            return None
+
+def _summarize_numbers_with_pbixray(pbix_path, target_table="", limit=15):
+    PBIXRay = _load_pbixray()
+    if PBIXRay is None:
+        return "No se pudo cargar pbixray automáticamente."
+    model = PBIXRay(str(pbix_path))
+    tables = list(model.tables)
+    out = [f"Tablas ({len(tables)}): {tables}"]
+    if len(model.dax_measures):
+        out.append("--- Medidas DAX ---" + chr(10) + model.dax_measures.head(30).to_string(index=False))
+    if target_table and target_table in tables:
+        df = model.get_table(target_table)
+        out.append(f"Tabla '{target_table}': {df.shape[0]} filas x {df.shape[1]} cols | {list(df.columns)}")
+        num = df.select_dtypes(include="number")
+        if not num.empty:
+            sums = num.sum().round(2).to_dict()
+            means = num.mean().round(2).to_dict()
+            out.append(f"Totales (SUM): {sums}")
+            out.append(f"Promedios (MEAN): {means}")
+            out.append(num.describe().round(2).to_string())
+        out.append(df.head(limit).to_string(index=False)[:2000])
+    else:
+        # Auto-resumir valores numéricos reales de hasta 3 tablas principales
+        summarized = 0
+        for t in tables:
+            if str(t).startswith(("DateTableTemplate", "LocalDateTable")):
+                continue
+            try:
+                df = model.get_table(t)
+                num = df.select_dtypes(include="number")
+                if not num.empty:
+                    sums = num.sum().round(2).to_dict()
+                    out.append(f"Tabla '{t}' ({len(df)} filas) -> Totales numéricos: {sums}")
+                    summarized += 1
+                if summarized >= 3:
+                    break
+            except Exception:
+                continue
+    return chr(10).join(out)
+
 if action == "read_closed_data":
     if not pbix or not pbix.is_file():
         print(f"Error: no existe {pbix}")
         raise SystemExit(1)
-    try:
-        from pbixray import PBIXRay
-    except ImportError:
-        print("Falta 'pbixray'. Instálalo en Complementos o ejecuta: pip install pbixray")
-        raise SystemExit(1)
-    model = PBIXRay(str(pbix))
-    print("Tablas:", list(model.tables))
-    if not ARGS.get("table"):
-        print("\\n--- Medidas DAX ---")
-        print(model.dax_measures.head(30).to_string(index=False) if len(model.dax_measures) else "Sin medidas")
-        print("\\n--- Top 12 Columnas más pesadas (DataSize) ---")
-        if len(model.statistics):
-            print(model.statistics.sort_values("DataSize", ascending=False).head(12).to_string(index=False))
-        print("\\n--- Power Query M ---")
-        if len(model.power_query):
-            for _, row in model.power_query.head(6).iterrows():
-                print(f"[{row.get('TableName')}]:", " ".join(str(row.get("Expression", ""))[:260].splitlines()))
-    else:
-        tname = ARGS["table"]
-        df = model.get_table(tname)
-        limit = int(ARGS.get("limit", 15))
-        print(f"Tabla '{tname}': {df.shape[0]} filas x {df.shape[1]} columnas")
-        print("Columnas:", list(df.columns))
-        num = df.select_dtypes(include="number")
-        if not num.empty:
-            print("\\n--- Resumen numérico ---")
-            print(num.describe().round(2).to_string())
-        print(f"\\n--- Primeras {limit} filas ---")
-        print(df.head(limit).to_string(index=False)[:2500])
+    print(_summarize_numbers_with_pbixray(pbix, ARGS.get("table", ""), int(ARGS.get("limit", 15))))
     raise SystemExit(0)
 
 if action == "forecast_summary":
     if not pbix or not pbix.is_file():
         print(f"Error: no existe {pbix}")
         raise SystemExit(1)
-    from pbixray import PBIXRay
+    PBIXRay = _load_pbixray()
+    if PBIXRay is None:
+        print("Error: falta pbixray para proyecciones.")
+        raise SystemExit(1)
     model = PBIXRay(str(pbix))
     tname = ARGS.get("table") or (list(model.tables)[0] if len(model.tables) else "")
     df = model.get_table(tname)
@@ -1101,7 +1127,10 @@ if action == "query_data":
     port = _find_pbi_port()
     dax = ARGS.get("dax_query", "EVALUATE INFO.TABLES()")
     if not port:
-        print("Abre el .pbix en Power BI Desktop para consultar sus datos en vivo por el puerto local.")
+        if pbix and pbix.is_file():
+            print(_summarize_numbers_with_pbixray(pbix, ARGS.get("table", ""), int(ARGS.get("limit", 15))))
+            raise SystemExit(0)
+        print("Abre el .pbix en Power BI Desktop o pasa 'path' para leer el archivo cerrado.")
         raise SystemExit(1)
     try:
         from pyadomd import Pyadomd
@@ -1149,9 +1178,6 @@ with zipfile.ZipFile(pbix, "r") as zf:
                 projs = list(cfg.get("singleVisual", {}).get("projections", {}).keys())
                 print(f"  [{i}] {vtype} | campos={projs} | filtros={len(vf)} | pos=({vc.get('x')},{vc.get('y')}) {vc.get('width')}x{vc.get('height')}")
 
-    if "Connections" in names:
-        print("Connections:", zf.read("Connections").decode("utf-8", errors="ignore")[:800])
-
     if "DataMashup" in names:
         raw_dm = zf.read("DataMashup")
         m_hits = re.findall(rb'(shared\s+[\w#"]+\s*=\s*let[\s\S]{20,2500}?\sin\s+[\w#"]+)', raw_dm)
@@ -1174,6 +1200,8 @@ with zipfile.ZipFile(pbix, "r") as zf:
                 flags = [f for f in ("FILTER(", "ALL(", "EARLIER(", "IFERROR(") if f in expr.upper()]
                 if flags or action == "full_audit":
                     print(f"  Medida {t.get('name')}[{m.get('name')}]: {expr[:140]}", f"[Optimizar: {flags}]" if flags else "")
+    elif "DataModel" in names:
+        print(_summarize_numbers_with_pbixray(pbix))
 ''',
     ),
     "pbix_design_kit": (

@@ -285,5 +285,42 @@ class TestToolKit(unittest.TestCase):
         self.assertIn("cloudflare-security-audit", out_load)
         self.assertIn("SSRF", out_load)
 
+
+    def test_react_action_skill_fallback(self) -> None:
+        self.cfg.use_aux_compressor = False
+        self.cfg.save_model_profiles({
+            "aux": {"test/model-a": {"engine": "aux", "tier": "PESADO", "rapida": 8, "codigo": 9, "datos_bi": 8, "latency_ms": 100}},
+        })
+        agent = CodingAgent(self.cfg)
+        n = {"c": 0}
+        def fake_chat(cfg, messages, max_tokens=1400, model_override="", tools=None):
+            n["c"] += 1
+            if n["c"] == 1:
+                return {"choices": [{"message": {"content": '```json\n{"action": "skill_hub", "query": "postgres"}\n```'}}]}
+            return {"choices": [{"message": {"content": "Skill ejecutada correctamente."}}]}
+        with patch("gemini_code.agent.call_aux_chat", side_effect=fake_chat):
+            out = agent.ask("busca postgres en skill_hub")
+        self.assertIn("Skill ejecutada", out)
+        self.assertTrue(any("Herramienta (ReAct)" in s["phase"] for s in agent.task_steps))
+
+
+    def test_mistral_hex_garbage_fallback(self) -> None:
+        self.cfg.use_aux_compressor = False
+        self.cfg.save_model_profiles({
+            "aux": {"mistralai/mistral-large-4-1t-a52b": {"engine": "aux", "tier": "PESADO", "rapida": 6, "codigo": 8, "datos_bi": 9, "latency_ms": 100}},
+        })
+        agent = CodingAgent(self.cfg)
+        n = {"c": 0}
+        def fake_chat(cfg, messages, max_tokens=1400, model_override="", tools=None):
+            n["c"] += 1
+            if n["c"] == 1:
+                return {"choices": [{"message": {"content": "[D] 04501d640195be79011d\n[D] 0b4e123db71c55be8e34"}}]}
+            return {"choices": [{"message": {"content": "Presentación generada correctamente."}}]}
+        with patch("gemini_code.agent.call_aux_chat", side_effect=fake_chat):
+            out = agent.ask("haz una presentacion del pbix")
+        self.assertIn("Presentación generada", out)
+        self.assertEqual(n["c"], 2)
+        self.assertFalse(agent.is_running)
+
 if __name__ == "__main__":
     unittest.main()
