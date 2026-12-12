@@ -144,5 +144,51 @@ class TestToolKit(unittest.TestCase):
         self.assertIn("sentados en la mesa", msg)
 
 
+
+    def test_handoff_and_cooldown_recovery(self) -> None:
+        csv_path = Path(self.tmp.name) / "datos.csv"
+        csv_path.write_text("id,val\n1,99\n", encoding="utf-8")
+        self.cfg.save_model_profiles({
+            "aux": {
+                "mistralai/mistral-large-4-1t-a52b": {"engine": "aux", "tier": "PESADO", "rapida": 6, "codigo": 8, "datos_bi": 10, "latency_ms": 200},
+                "nvidia/llama-3.1-nemotron-70b-instruct": {"engine": "aux", "tier": "PESADO", "rapida": 8, "codigo": 10, "datos_bi": 8, "latency_ms": 300},
+            },
+        })
+        agent = CodingAgent(self.cfg)
+        calls = {"n": 0, "nemotron_prompt": ""}
+
+        def fake_chat(cfg, messages, max_tokens=1400, model_override="", tools=None):
+            calls["n"] += 1
+            if "mistral" in model_override:
+                if calls["n"] == 1:
+                    return {
+                        "choices": [{
+                            "message": {
+                                "content": "",
+                                "tool_calls": [{
+                                    "id": "tc1",
+                                    "function": {"name": "inspect_dataset", "arguments": json.dumps({"path": str(csv_path)})},
+                                }],
+                            }
+                        }]
+                    }
+                raise RuntimeError("429 RESOURCE_EXHAUSTED retry in 180s")
+            calls["nemotron_prompt"] = messages[-1]["content"]
+            return {"choices": [{"message": {"content": "Continuado por Nemotron con datos.csv."}}]}
+
+        with patch("gemini_code.agent.call_aux_chat", side_effect=fake_chat):
+            out = agent.ask(f"analiza {csv_path}")
+        self.assertIn("Nemotron", out)
+        self.assertIn("Progreso ya ejecutado por la IA anterior", calls["nemotron_prompt"])
+        self.assertIn("datos.csv", calls["nemotron_prompt"])
+        cds = agent.get_cooldown_status()
+        self.assertEqual(len(cds), 1)
+        self.assertEqual(cds[0]["model"], "mistralai/mistral-large-4-1t-a52b")
+        # Simular expiración del cooldown y verificar recuperación automática
+        agent.cooldowns["mistralai/mistral-large-4-1t-a52b"] = 1.0
+        self.assertTrue(agent._is_available("mistralai/mistral-large-4-1t-a52b"))
+        self.assertEqual(agent.get_cooldown_status(), [])
+
+
 if __name__ == "__main__":
     unittest.main()

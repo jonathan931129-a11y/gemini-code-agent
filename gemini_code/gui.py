@@ -35,6 +35,7 @@ class WebBridge:
         stats.update(
             {
                 "table_count": self.agent.get_table_count(),
+                "cooldowns": self.agent.get_cooldown_status(),
                 "skills_count": len(self.agent.skill_catalog),
                 "skills": [{"name": n, "description": d} for n, d in self.agent.skill_catalog],
                 "presets": self.config.load_agent_presets(),

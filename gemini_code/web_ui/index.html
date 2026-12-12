@@ -314,7 +314,10 @@ function addMsg(role, text, meta='') {
 
 function updateMeters(st) {
   if (!st) return;
-  document.getElementById('mesaBadge').textContent = (st.table_count || 0) + ' IAs';
+  const cds = st.cooldowns || [];
+  const mb = document.getElementById('mesaBadge');
+  mb.textContent = cds.length ? `${(st.table_count||0)-cds.length}/${st.table_count||0} IAs` : `${st.table_count || 0} IAs`;
+  mb.title = cds.length ? cds.map(c => `${c.model}: recupera en ${c.eta}`).join('\n') : 'Todas las IAs listas';
   document.getElementById('skillsBadge').textContent = st.skills_count || 20;
   document.getElementById('routeLabel').textContent = (st.route || 'Listo') + (st.model ? ' · ' + st.model : '');
   const tpmPct = Math.round((st.tpm_pct || 0) * 100);

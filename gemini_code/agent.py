@@ -380,12 +380,48 @@ class CodingAgent:
         self.chats.clear()
 
     def _is_available(self, model_name: str) -> bool:
-        return time.time() >= self.cooldowns.get(model_name, 0.0)
+        until = self.cooldowns.get(model_name, 0.0)
+        if until and time.time() >= until:
+            self.cooldowns.pop(model_name, None)
+            return True
+        return until == 0.0
+
+    def _parse_retry_seconds(self, err_msg: str) -> float:
+        m_hms = re.search(r"(?:(\d+)h)?\s*(?:(\d+)m)?\s*(\d+(?:\.\d+)?)s", err_msg, re.IGNORECASE)
+        if m_hms and any(m_hms.groups()):
+            h = float(m_hms.group(1) or 0)
+            m = float(m_hms.group(2) or 0)
+            s = float(m_hms.group(3) or 0)
+            total = h * 3600 + m * 60 + s
+            if total > 0:
+                return total
+        m_sec = re.search(r"(?:retry(?:Delay| in)?[:=\s'"]*)(\d+(?:\.\d+)?)s", err_msg, re.IGNORECASE)
+        if m_sec:
+            return float(m_sec.group(1))
+        low = err_msg.lower()
+        if "perday" in low or "per day" in low or "daily" in low:
+            return 3600.0
+        if "429" in low or "rate" in low or "tpm" in low or "rpm" in low or "quota" in low:
+            return 65.0
+        return 120.0
 
     def _mark_cooldown(self, model_name: str, err_msg: str) -> None:
-        match = re.search(r"retry in (\d+(?:\.\d+)?)s", err_msg, re.IGNORECASE)
-        delay = float(match.group(1)) if match else 120.0
-        self.cooldowns[model_name] = time.time() + min(3600.0, max(30.0, delay))
+        delay = self._parse_retry_seconds(err_msg)
+        self.cooldowns[model_name] = time.time() + min(28800.0, max(20.0, delay))
+
+    def get_cooldown_status(self) -> list[dict[str, Any]]:
+        now = time.time()
+        out: list[dict[str, Any]] = []
+        for m, until in list(self.cooldowns.items()):
+            rem = int(until - now)
+            if rem <= 0:
+                self.cooldowns.pop(m, None)
+                continue
+            mins, secs = divmod(rem, 60)
+            hrs, mins = divmod(mins, 60)
+            eta = f"{hrs}h {mins}m" if hrs else (f"{mins}m {secs}s" if mins else f"{secs}s")
+            out.append({"model": m, "remaining_s": rem, "eta": eta})
+        return out
 
     def get_table_count(self) -> int:
         profiles = self.config.load_model_profiles()
@@ -458,18 +494,33 @@ class CodingAgent:
 
         return ("fast" if nivel == "SIMPLE" else "strong"), category, prompt
 
-    def _ask_aux_with_tools(self, prompt: str, model_name: str) -> str:
-        """Ejecuta tareas autónomas usando tool_calls nativo de OpenAI con respaldo ReAct."""
+    def _ask_aux_with_tools(
+        self,
+        prompt: str,
+        model_name: str,
+        handoff_notes: list[str] | None = None,
+        seen_calls: set[tuple[str, str]] | None = None,
+    ) -> str:
+        """Ejecuta tareas autónomas usando tool_calls nativo de OpenAI con respaldo ReAct y relevo de pasos."""
         tool_map = {fn.__name__: fn for fn in self.toolkit.get_callable_tools()}
         sys_msg = self._build_system_instruction()
         bridged = self.shared_ctx.build_bridge_prompt(prompt, model_name)
+        if handoff_notes:
+            progress = "\n".join(handoff_notes[-8:])
+            bridged = (
+                f"[Progreso ya ejecutado por la IA anterior (NO repitas estas herramientas, continúa desde aquí)]:\n"
+                f"{progress}\n\nSolicitud original:\n{bridged}"
+            )
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": sys_msg},
             {"role": "user", "content": bridged},
         ]
         use_native_tools = True
+        if seen_calls is None:
+            seen_calls = set()
+        last_obs = handoff_notes[-1] if handoff_notes else ""
 
-        for _ in range(8):
+        for _ in range(12):
             try:
                 resp = call_aux_chat(
                     self.config,
@@ -499,7 +550,15 @@ class CodingAgent:
                     raw_args = tc.get("function", {}).get("arguments", "{}")
                     try:
                         targs = json.loads(raw_args) if isinstance(raw_args, str) else (raw_args or {})
-                        obs = tool_map[tname](**targs) if tname in tool_map else f"Herramienta desconocida: {tname}"
+                        sig_call = (tname, json.dumps(targs, sort_keys=True, ensure_ascii=False))
+                        if sig_call in seen_calls:
+                            obs = "Ya ejecutaste exactamente esta misma herramienta con los mismos argumentos. Usa el resultado anterior para responder al usuario."
+                        else:
+                            seen_calls.add(sig_call)
+                            obs = tool_map[tname](**targs) if tname in tool_map else f"Herramienta desconocida: {tname}"
+                            last_obs = str(obs)
+                            if handoff_notes is not None:
+                                handoff_notes.append(f"- {tname}({targs}) => {last_obs[:1000]}")
                     except Exception as exc:
                         obs = f"Error ejecutando {tname}: {exc}"
                     messages.append({"role": "tool", "tool_call_id": tc.get("id", tname), "content": str(obs)[:3500]})
@@ -514,6 +573,9 @@ class CodingAgent:
                     targs = call_obj.get("args", {}) or {}
                     if tname in tool_map:
                         obs = tool_map[tname](**targs)
+                        last_obs = str(obs)
+                        if handoff_notes is not None:
+                            handoff_notes.append(f"- {tname}({targs}) => {last_obs[:1000]}")
                         messages.append({"role": "assistant", "content": content})
                         messages.append({"role": "user", "content": f"[Resultado {tname}]:\n{str(obs)[:3500]}\nContinúa o da tu respuesta final."})
                         continue
@@ -521,7 +583,15 @@ class CodingAgent:
                     pass
 
             return content or "Tarea ejecutada."
-        return "Límite de pasos alcanzado."
+        try:
+            messages.append({"role": "user", "content": "No ejecutes más herramientas. Resume los hallazgos anteriores y responde al usuario en español."})
+            final_resp = call_aux_chat(self.config, messages, max_tokens=1400, model_override=model_name, tools=None)
+            final_txt = (final_resp["choices"][0]["message"].get("content") or "").strip()
+            if final_txt:
+                return final_txt
+        except Exception:
+            pass
+        return last_obs[:3000] if last_obs else "Tarea ejecutada (límite de pasos alcanzado)."
 
     def _record_usage(self, response: types.GenerateContentResponse, model_name: str, route: str) -> None:
         usage = getattr(response, "usage_metadata", None)
@@ -545,6 +615,8 @@ class CodingAgent:
         think = "LOW" if tier == "fast" else (self.config.thinking_level or "LOW")
 
         errors: list[str] = []
+        handoff_notes: list[str] = []
+        shared_seen: set[tuple[str, str]] = set()
         for engine, model_name, info in self._mesa_candidates(tier, category):
             score = info.get(category, "?")
             route_label = f"{icon} {info.get('tier', tier)} [{category}:{score}/10]"
@@ -554,13 +626,24 @@ class CodingAgent:
             try:
                 if engine == "gemini":
                     bridged = self.shared_ctx.build_bridge_prompt(depurado, model_name)
+                    if handoff_notes:
+                        bridged = (
+                            "[Progreso ya ejecutado por la IA anterior (continúa desde aquí)]:\n"
+                            + "\n".join(handoff_notes[-8:])
+                            + f"\n\nSolicitud original:\n{bridged}"
+                        )
                     chat = self._get_chat(model_name, think)
                     with self.console.status(f"[bold cyan]{route_label} · {model_name}...[/bold cyan]"):
                         response = chat.send_message(bridged)
                     self._record_usage(response, model_name, route_label)
                     ans = extract_response_text(response)
                 else:
-                    ans = self._ask_aux_with_tools(depurado, model_name)
+                    ans = self._ask_aux_with_tools(
+                        depurado,
+                        model_name,
+                        handoff_notes=handoff_notes,
+                        seen_calls=shared_seen,
+                    )
                     self.tracker.record(0, 0, 0, model_name, f"🤝 Mesa ({self.config.aux_provider}) [{category}:{score}/10]")
 
                 self.shared_ctx.add(prompt, ans, model_name)
